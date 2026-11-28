@@ -47,6 +47,7 @@
 #include <wlr/types/wlr_output_swapchain_manager.h>
 #include <wlr/types/wlr_pointer.h>
 #include <wlr/types/wlr_pointer_constraints_v1.h>
+#include <wlr/types/wlr_pointer_gestures_v1.h>
 #include <wlr/types/wlr_presentation_time.h>
 #include <wlr/types/wlr_primary_selection.h>
 #include <wlr/types/wlr_primary_selection_v1.h>
@@ -112,6 +113,15 @@ typedef struct {
 	void (*func)(const Arg *);
 	const Arg arg;
 } Button;
+
+/* lattice: touchpad gestures handled by the compositor (config.h gestures[]) */
+enum { GestSwipeLeft, GestSwipeRight, GestSwipeUp, GestSwipeDown, GestPinchIn, GestPinchOut };
+typedef struct {
+	unsigned int fingers;
+	unsigned int type;
+	void (*func)(const Arg *);
+	const Arg arg;
+} Gesture;
 
 typedef struct Monitor Monitor;
 typedef struct {
@@ -268,6 +278,17 @@ static void arrangelayer(Monitor *m, struct wl_list *list,
 static void arrangelayers(Monitor *m);
 static void axisnotify(struct wl_listener *listener, void *data);
 static void buttonpress(struct wl_listener *listener, void *data);
+static void gesturebegin(int pinch, uint32_t time, uint32_t fingers);
+static void holdbegin(struct wl_listener *listener, void *data);
+static void holdend(struct wl_listener *listener, void *data);
+static void pinchbegin(struct wl_listener *listener, void *data);
+static void pinchend(struct wl_listener *listener, void *data);
+static void pinchupdate(struct wl_listener *listener, void *data);
+static void swipebegin(struct wl_listener *listener, void *data);
+static void swipeend(struct wl_listener *listener, void *data);
+static void swipeupdate(struct wl_listener *listener, void *data);
+static void tagrel(const Arg *arg);
+static void viewrel(const Arg *arg);
 static void capturerequest(struct wl_listener *listener, void *data);
 static void chvt(const Arg *arg);
 static void checkidleinhibitor(struct wlr_surface *exclude);
@@ -404,6 +425,13 @@ static struct wlr_virtual_keyboard_manager_v1 *virtual_keyboard_mgr;
 static struct wlr_virtual_pointer_manager_v1 *virtual_pointer_mgr;
 static struct wlr_cursor_shape_manager_v1 *cursor_shape_mgr;
 static struct wlr_output_power_manager_v1 *power_mgr;
+static struct wlr_pointer_gestures_v1 *pointer_gestures;
+/* the touchpad gesture in progress: consumed by lattice, or forwarded to clients */
+static struct {
+	int consumed;
+	uint32_t fingers;
+	double dx, dy, scale;
+} gesture;
 static struct wlr_ext_foreign_toplevel_list_v1 *foreign_toplevel_list;
 static struct wlr_ext_foreign_toplevel_image_capture_source_manager_v1 *ext_foreign_toplevel_image_capture_source_manager_v1;
 
@@ -760,6 +788,170 @@ capturerequest(struct wl_listener *listener, void *data)
 		request, view->image_capture_source);
 
 	client_set_suspended(view, 0);
+}
+
+/* ---- lattice: touchpad gestures ----
+ * A gesture whose finger count has a binding in gestures[] is handled by
+ * lattice and never reaches clients; every other gesture (2-finger pinch
+ * in a browser, etc.) is forwarded through pointer-gestures-unstable-v1. */
+static int
+gesturebound(int pinch, uint32_t fingers)
+{
+	for (size_t i = 0; i < LENGTH(gestures); i++)
+		if (gestures[i].fingers == fingers && gestures[i].func
+				&& (gestures[i].type >= GestPinchIn) == !!pinch)
+			return 1;
+	return 0;
+}
+
+static void
+gesturerun(unsigned int type)
+{
+	for (size_t i = 0; i < LENGTH(gestures); i++)
+		if (gestures[i].fingers == gesture.fingers && gestures[i].type == type
+				&& gestures[i].func) {
+			gestures[i].func(&gestures[i].arg);
+			return;
+		}
+}
+
+void
+gesturebegin(int pinch, uint32_t time, uint32_t fingers)
+{
+	wlr_idle_notifier_v1_notify_activity(idle_notifier, seat);
+	gesture.fingers = fingers;
+	gesture.dx = gesture.dy = 0;
+	gesture.scale = 1;
+	gesture.consumed = gesturebound(pinch, fingers);
+}
+
+void
+swipebegin(struct wl_listener *listener, void *data)
+{
+	struct wlr_pointer_swipe_begin_event *event = data;
+	gesturebegin(0, event->time_msec, event->fingers);
+	if (!gesture.consumed)
+		wlr_pointer_gestures_v1_send_swipe_begin(pointer_gestures, seat,
+				event->time_msec, event->fingers);
+}
+
+void
+swipeupdate(struct wl_listener *listener, void *data)
+{
+	struct wlr_pointer_swipe_update_event *event = data;
+	if (gesture.consumed) {
+		gesture.dx += event->dx;
+		gesture.dy += event->dy;
+		return;
+	}
+	wlr_pointer_gestures_v1_send_swipe_update(pointer_gestures, seat,
+			event->time_msec, event->dx, event->dy);
+}
+
+void
+swipeend(struct wl_listener *listener, void *data)
+{
+	struct wlr_pointer_swipe_end_event *event = data;
+	if (!gesture.consumed) {
+		wlr_pointer_gestures_v1_send_swipe_end(pointer_gestures, seat,
+				event->time_msec, event->cancelled);
+		return;
+	}
+	gesture.consumed = 0;
+	if (event->cancelled)
+		return;
+	if (fabs(gesture.dx) >= fabs(gesture.dy) && fabs(gesture.dx) >= gesture_swipe_threshold)
+		gesturerun(gesture.dx < 0 ? GestSwipeLeft : GestSwipeRight);
+	else if (fabs(gesture.dy) > fabs(gesture.dx) && fabs(gesture.dy) >= gesture_swipe_threshold)
+		gesturerun(gesture.dy < 0 ? GestSwipeUp : GestSwipeDown);
+}
+
+void
+pinchbegin(struct wl_listener *listener, void *data)
+{
+	struct wlr_pointer_pinch_begin_event *event = data;
+	gesturebegin(1, event->time_msec, event->fingers);
+	if (!gesture.consumed)
+		wlr_pointer_gestures_v1_send_pinch_begin(pointer_gestures, seat,
+				event->time_msec, event->fingers);
+}
+
+void
+pinchupdate(struct wl_listener *listener, void *data)
+{
+	struct wlr_pointer_pinch_update_event *event = data;
+	if (gesture.consumed) {
+		gesture.scale = event->scale;
+		return;
+	}
+	wlr_pointer_gestures_v1_send_pinch_update(pointer_gestures, seat,
+			event->time_msec, event->dx, event->dy, event->scale, event->rotation);
+}
+
+void
+pinchend(struct wl_listener *listener, void *data)
+{
+	struct wlr_pointer_pinch_end_event *event = data;
+	if (!gesture.consumed) {
+		wlr_pointer_gestures_v1_send_pinch_end(pointer_gestures, seat,
+				event->time_msec, event->cancelled);
+		return;
+	}
+	gesture.consumed = 0;
+	if (event->cancelled)
+		return;
+	if (gesture.scale <= 1.0 - gesture_pinch_threshold)
+		gesturerun(GestPinchIn);
+	else if (gesture.scale >= 1.0 + gesture_pinch_threshold)
+		gesturerun(GestPinchOut);
+}
+
+void
+holdbegin(struct wl_listener *listener, void *data)
+{
+	struct wlr_pointer_hold_begin_event *event = data;
+	wlr_pointer_gestures_v1_send_hold_begin(pointer_gestures, seat,
+			event->time_msec, event->fingers);
+}
+
+void
+holdend(struct wl_listener *listener, void *data)
+{
+	struct wlr_pointer_hold_end_event *event = data;
+	wlr_pointer_gestures_v1_send_hold_end(pointer_gestures, seat,
+			event->time_msec, event->cancelled);
+}
+
+/* index of the lowest tag shown on the selected monitor, moved by arg->i
+ * (wrapping round), as a tag mask */
+static unsigned int
+reltag(const Arg *arg)
+{
+	unsigned int cur = selmon->tagset[selmon->seltags] & TAGMASK;
+	int i = cur ? __builtin_ctz(cur) : 0;
+	i = ((i + arg->i) % (int)TAGCOUNT + (int)TAGCOUNT) % (int)TAGCOUNT;
+	return 1u << i;
+}
+
+/* lattice: go to the previous (arg->i = -1) or next (+1) tag */
+void
+viewrel(const Arg *arg)
+{
+	if (!selmon)
+		return;
+	view(&(Arg){.ui = reltag(arg)});
+}
+
+/* lattice: move the focused window to the previous/next tag and follow it */
+void
+tagrel(const Arg *arg)
+{
+	unsigned int t;
+	if (!selmon || !focustop(selmon))
+		return;
+	t = reltag(arg);
+	tag(&(Arg){.ui = t});
+	view(&(Arg){.ui = t});
 }
 
 void
@@ -2795,6 +2987,16 @@ setup(void)
 	wl_signal_add(&virtual_keyboard_mgr->events.new_virtual_keyboard,
 			&new_virtual_keyboard);
 	virtual_pointer_mgr = wlr_virtual_pointer_manager_v1_create(dpy);
+
+	pointer_gestures = wlr_pointer_gestures_v1_create(dpy);
+	LISTEN_STATIC(&cursor->events.swipe_begin, swipebegin);
+	LISTEN_STATIC(&cursor->events.swipe_update, swipeupdate);
+	LISTEN_STATIC(&cursor->events.swipe_end, swipeend);
+	LISTEN_STATIC(&cursor->events.pinch_begin, pinchbegin);
+	LISTEN_STATIC(&cursor->events.pinch_update, pinchupdate);
+	LISTEN_STATIC(&cursor->events.pinch_end, pinchend);
+	LISTEN_STATIC(&cursor->events.hold_begin, holdbegin);
+	LISTEN_STATIC(&cursor->events.hold_end, holdend);
     wl_signal_add(&virtual_pointer_mgr->events.new_virtual_pointer,
             &new_virtual_pointer);
 

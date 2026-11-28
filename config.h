@@ -56,14 +56,16 @@ static const struct xkb_rule_names xkb_rules = { .layout = "us", .options = NULL
 static const int repeat_rate = 25;
 static const int repeat_delay = 600;
 static const int tap_to_click = 1;
+static const int tap_and_drag = 1;
 static const int natural_scrolling = 0;
+static const int disable_while_typing = 1;
+static const enum libinput_config_click_method click_method = LIBINPUT_CONFIG_CLICK_METHOD_BUTTON_AREAS;
+static const double accel_speed = 0.00;
 /* lattice-settings:end input */
 
 
 /* Trackpad */
-static const int tap_and_drag = 1;
 static const int drag_lock = 1;
-static const int disable_while_typing = 1;
 static const int left_handed = 0;
 static const int middle_button_emulation = 0;
 /* You can choose between:
@@ -73,13 +75,6 @@ LIBINPUT_CONFIG_SCROLL_EDGE
 LIBINPUT_CONFIG_SCROLL_ON_BUTTON_DOWN
 */
 static const enum libinput_config_scroll_method scroll_method = LIBINPUT_CONFIG_SCROLL_2FG;
-
-/* You can choose between:
-LIBINPUT_CONFIG_CLICK_METHOD_NONE
-LIBINPUT_CONFIG_CLICK_METHOD_BUTTON_AREAS
-LIBINPUT_CONFIG_CLICK_METHOD_CLICKFINGER
-*/
-static const enum libinput_config_click_method click_method = LIBINPUT_CONFIG_CLICK_METHOD_BUTTON_AREAS;
 
 /* You can choose between:
 LIBINPUT_CONFIG_SEND_EVENTS_ENABLED
@@ -93,7 +88,6 @@ LIBINPUT_CONFIG_ACCEL_PROFILE_FLAT
 LIBINPUT_CONFIG_ACCEL_PROFILE_ADAPTIVE
 */
 static const enum libinput_config_accel_profile accel_profile = LIBINPUT_CONFIG_ACCEL_PROFILE_ADAPTIVE;
-static const double accel_speed = 0.0;
 
 /* You can choose between:
 LIBINPUT_CONFIG_TAP_MAP_LRM -- 1/2/3 finger tap maps to left/right/middle
@@ -200,6 +194,12 @@ static const Key keys[] = {
 	{ MODKEY|WLR_MODIFIER_CTRL|WLR_MODIFIER_SHIFT, XKB_KEY_9, toggletag, {.ui = 1 << 8} },
 	{ MODKEY, XKB_KEY_0, view, {.ui = ~0} },
 	{ MODKEY|WLR_MODIFIER_ALT, XKB_KEY_0, tag, {.ui = ~0} },
+	{ MODKEY|WLR_MODIFIER_CTRL, XKB_KEY_Left, viewrel, {.i = -1} },
+	{ MODKEY|WLR_MODIFIER_CTRL, XKB_KEY_Right, viewrel, {.i = +1} },
+	{ MODKEY, XKB_KEY_Prior, viewrel, {.i = -1} },
+	{ MODKEY, XKB_KEY_Next, viewrel, {.i = +1} },
+	{ MODKEY|WLR_MODIFIER_ALT, XKB_KEY_Prior, tagrel, {.i = -1} },
+	{ MODKEY|WLR_MODIFIER_ALT, XKB_KEY_Next, tagrel, {.i = +1} },
 	{ WLR_MODIFIER_CTRL|WLR_MODIFIER_ALT, XKB_KEY_F1, chvt, {.ui = 1} },
 	{ WLR_MODIFIER_CTRL|WLR_MODIFIER_ALT, XKB_KEY_F2, chvt, {.ui = 2} },
 	{ WLR_MODIFIER_CTRL|WLR_MODIFIER_ALT, XKB_KEY_F3, chvt, {.ui = 3} },
@@ -221,6 +221,23 @@ static const Button buttons[] = {
 	{ MODKEY, BTN_MIDDLE, togglefloating, {0} },
 	{ MODKEY, BTN_RIGHT, moveresize, {.ui = CurResize} },
 /* lattice-settings:end buttons */
+};
+
+/* touchpad gestures: fingers, direction, function, argument.
+ * Finger counts listed here are handled by lattice; others go to apps. */
+static const double gesture_swipe_threshold = 60;  /* swipe distance, touchpad units */
+static const double gesture_pinch_threshold = 0.25; /* pinch scale change */
+static const Gesture gestures[] = {
+/* lattice-settings:begin gestures */
+	{ 3, GestSwipeLeft, viewrel, {.i = +1} },
+	{ 3, GestSwipeRight, viewrel, {.i = -1} },
+	{ 3, GestSwipeUp, view, {.ui = ~0} },
+	{ 3, GestSwipeDown, view, {.ui = 0} },
+	{ 4, GestSwipeLeft, tagrel, {.i = +1} },
+	{ 4, GestSwipeRight, tagrel, {.i = -1} },
+	{ 3, GestPinchIn, togglemonocle, {0} },
+	{ 3, GestPinchOut, togglemonocle, {0} },
+/* lattice-settings:end gestures */
 };
 
 /* Super+D: switch between the tile and monocle layouts */
