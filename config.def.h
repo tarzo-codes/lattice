@@ -4,14 +4,16 @@
                         ((hex >> 8) & 0xFF) / 255.0f, \
                         (hex & 0xFF) / 255.0f }
 /* appearance */
-static const int sloppyfocus               = 1;  /* focus follows mouse */
+/* lattice-settings:begin appearance */
+static const int sloppyfocus = 1;
+static const unsigned int borderpx = 2;
+static const float rootcolor[] = COLOR(0x090c13ff);
+static const float bordercolor[] = COLOR(0x2b3448ff);
+static const float focuscolor[] = COLOR(0x3ddbb5ff);
+static const float urgentcolor[] = COLOR(0xff6b8bff);
+/* lattice-settings:end appearance */
 static const int bypass_surface_visibility = 0;  /* 1 means idle inhibitors will disable idle tracking even if it's surface isn't visible  */
-static const unsigned int borderpx         = 1;  /* border pixel of windows */
 static const unsigned int snap             = 32; /* snap pixel */
-static const float rootcolor[]             = COLOR(0x222222ff);
-static const float bordercolor[]           = COLOR(0x444444ff);
-static const float focuscolor[]            = COLOR(0x005577ff);
-static const float urgentcolor[]           = COLOR(0xff0000ff);
 /* This conforms to the xdg-protocol. Set the alpha to zero to restore the old behavior */
 static const float fullscreen_bg[]         = {0.0f, 0.0f, 0.0f, 1.0f}; /* You can also use glsl colors */
 
@@ -49,22 +51,18 @@ static const MonitorRule monrules[] = {
 };
 
 /* keyboard */
-static const struct xkb_rule_names xkb_rules = {
-	/* can specify fields: rules, model, layout, variant, options */
-	/* example:
-	.options = "ctrl:nocaps",
-	*/
-	.options = NULL,
-};
-
+/* lattice-settings:begin input */
+static const struct xkb_rule_names xkb_rules = { .layout = "us", .options = NULL };
 static const int repeat_rate = 25;
 static const int repeat_delay = 600;
+static const int tap_to_click = 1;
+static const int natural_scrolling = 0;
+/* lattice-settings:end input */
+
 
 /* Trackpad */
-static const int tap_to_click = 1;
 static const int tap_and_drag = 1;
 static const int drag_lock = 1;
-static const int natural_scrolling = 0;
 static const int disable_while_typing = 1;
 static const int left_handed = 0;
 static const int middle_button_emulation = 0;
@@ -104,72 +102,136 @@ LIBINPUT_CONFIG_TAP_MAP_LMR -- 1/2/3 finger tap maps to left/middle/right
 static const enum libinput_config_tap_button_map button_map = LIBINPUT_CONFIG_TAP_MAP_LRM;
 
 /* If you want to use the windows key for MODKEY, use WLR_MODIFIER_LOGO */
-#define MODKEY WLR_MODIFIER_ALT
-
-#define TAGKEYS(KEY,TAG) \
-	{ MODKEY,                    KEY,            view,            {.ui = 1 << TAG} }, \
-	{ MODKEY|WLR_MODIFIER_CTRL,  KEY,            toggleview,      {.ui = 1 << TAG} }, \
-	{ MODKEY|WLR_MODIFIER_SHIFT, KEY,            tag,             {.ui = 1 << TAG} }, \
-	{ MODKEY|WLR_MODIFIER_CTRL|WLR_MODIFIER_SHIFT,KEY,toggletag,  {.ui = 1 << TAG} }
+#define MODKEY WLR_MODIFIER_LOGO
 
 /* helper for spawning shell commands in the pre dwm-5.0 fashion */
 #define SHCMD(cmd) { .v = (const char*[]){ "/bin/sh", "-c", cmd, NULL } }
 
-/* commands */
-static const char *termcmd[] = { "foot", NULL };
-static const char *menucmd[] = { "wmenu-run", NULL };
+/* lattice-settings:begin apps */
+#define APP_TERMINAL "foot"
+#define APP_LAUNCHER "wmenu-run"
+#define APP_FILEMANAGER "dolphin"
+#define APP_BROWSER "firefox"
+#define APP_SETTINGS "lattice-settings"
+#define APP_LOCK "swaylock -f -c 090c13"
+/* lattice-settings:end apps */
+
+static void togglemonocle(const Arg *arg);
 
 static const Key keys[] = {
-	/* modifier                  key                  function          argument */
-	{ MODKEY,                    XKB_KEY_p,           spawn,            {.v = menucmd} },
-	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_Return,      spawn,            {.v = termcmd} },
-	{ MODKEY,                    XKB_KEY_j,           focusstack,       {.i = +1} },
-	{ MODKEY,                    XKB_KEY_k,           focusstack,       {.i = -1} },
-	{ MODKEY,                    XKB_KEY_i,           incnmaster,       {.i = +1} },
-	{ MODKEY,                    XKB_KEY_d,           incnmaster,       {.i = -1} },
-	{ MODKEY,                    XKB_KEY_h,           setmfact,         {.f = -0.05f} },
-	{ MODKEY,                    XKB_KEY_l,           setmfact,         {.f = +0.05f} },
-	{ MODKEY,                    XKB_KEY_Return,      zoom,             {0} },
-	{ MODKEY,                    XKB_KEY_Tab,         view,             {0} },
-	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_c,           killclient,       {0} },
-	{ MODKEY,                    XKB_KEY_t,           setlayout,        {.v = &layouts[0]} },
-	{ MODKEY,                    XKB_KEY_f,           setlayout,        {.v = &layouts[1]} },
-	{ MODKEY,                    XKB_KEY_m,           setlayout,        {.v = &layouts[2]} },
-	{ MODKEY,                    XKB_KEY_space,       setlayout,        {0} },
-	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_space,       togglefloating,   {0} },
-	{ MODKEY,                    XKB_KEY_e,           togglefullscreen, {0} },
-	{ MODKEY,                    XKB_KEY_0,           view,             {.ui = ~0} },
-	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_0,           tag,              {.ui = ~0} },
-	{ MODKEY,                    XKB_KEY_comma,       focusmon,         {.i = WLR_DIRECTION_LEFT} },
-	{ MODKEY,                    XKB_KEY_period,      focusmon,         {.i = WLR_DIRECTION_RIGHT} },
-	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_comma,       tagmon,           {.i = WLR_DIRECTION_LEFT} },
-	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_period,      tagmon,           {.i = WLR_DIRECTION_RIGHT} },
-	TAGKEYS(                     XKB_KEY_1,           0),
-	TAGKEYS(                     XKB_KEY_2,           1),
-	TAGKEYS(                     XKB_KEY_3,           2),
-	TAGKEYS(                     XKB_KEY_4,           3),
-	TAGKEYS(                     XKB_KEY_5,           4),
-	TAGKEYS(                     XKB_KEY_6,           5),
-	TAGKEYS(                     XKB_KEY_7,           6),
-	TAGKEYS(                     XKB_KEY_8,           7),
-	TAGKEYS(                     XKB_KEY_9,           8),
-	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_q,           quit,             {0} },
-
-	/* Ctrl-Alt-Backspace and Ctrl-Alt-Fx used to be handled by X server */
-	{ WLR_MODIFIER_CTRL|WLR_MODIFIER_ALT,XKB_KEY_BackSpace, quit, {0} },
-	/* Ctrl-Alt-Fx is used to switch to another VT, if you don't know what a VT is
-	 * do not remove them.
-	 */
-#define CHVT(n) { WLR_MODIFIER_CTRL|WLR_MODIFIER_ALT,XKB_KEY_F##n, chvt, {.ui = (n)} }
-	CHVT(1), CHVT(2), CHVT(3), CHVT(4), CHVT(5), CHVT(6),
-	CHVT(7), CHVT(8), CHVT(9), CHVT(10), CHVT(11), CHVT(12),
+/* lattice-settings:begin keys */
+	{ MODKEY, XKB_KEY_Return, spawn, SHCMD(APP_TERMINAL) },
+	{ MODKEY, XKB_KEY_t, spawn, SHCMD(APP_TERMINAL) },
+	{ WLR_MODIFIER_CTRL|WLR_MODIFIER_ALT, XKB_KEY_t, spawn, SHCMD(APP_TERMINAL) },
+	{ MODKEY, XKB_KEY_space, spawn, SHCMD(APP_LAUNCHER) },
+	{ MODKEY, XKB_KEY_e, spawn, SHCMD(APP_FILEMANAGER) },
+	{ MODKEY, XKB_KEY_w, spawn, SHCMD(APP_BROWSER) },
+	{ MODKEY, XKB_KEY_i, spawn, SHCMD(APP_SETTINGS) },
+	{ MODKEY, XKB_KEY_q, killclient, {0} },
+	{ MODKEY, XKB_KEY_Left, focusstack, {.i = -1} },
+	{ MODKEY, XKB_KEY_Up, focusstack, {.i = -1} },
+	{ MODKEY, XKB_KEY_Right, focusstack, {.i = +1} },
+	{ MODKEY, XKB_KEY_Down, focusstack, {.i = +1} },
+	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_Up, zoom, {0} },
+	{ MODKEY, XKB_KEY_semicolon, setmfact, {.f = -0.05f} },
+	{ MODKEY, XKB_KEY_apostrophe, setmfact, {.f = +0.05f} },
+	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_Left, incnmaster, {.i = +1} },
+	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_Right, incnmaster, {.i = -1} },
+	{ MODKEY|WLR_MODIFIER_ALT, XKB_KEY_space, togglefloating, {0} },
+	{ MODKEY, XKB_KEY_f, togglefullscreen, {0} },
+	{ MODKEY, XKB_KEY_d, togglemonocle, {0} },
+	{ MODKEY, XKB_KEY_comma, focusmon, {.i = WLR_DIRECTION_LEFT} },
+	{ MODKEY, XKB_KEY_period, focusmon, {.i = WLR_DIRECTION_RIGHT} },
+	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_less, tagmon, {.i = WLR_DIRECTION_LEFT} },
+	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_greater, tagmon, {.i = WLR_DIRECTION_RIGHT} },
+	{ MODKEY, XKB_KEY_l, spawn, SHCMD(APP_LOCK) },
+	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_L, spawn, SHCMD("systemctl suspend") },
+	{ WLR_MODIFIER_CTRL|WLR_MODIFIER_ALT, XKB_KEY_Delete, quit, {0} },
+	{ 0, XKB_KEY_XF86AudioRaiseVolume, spawn, SHCMD("wpctl set-volume -l 1.5 @DEFAULT_AUDIO_SINK@ 2%+") },
+	{ 0, XKB_KEY_XF86AudioLowerVolume, spawn, SHCMD("wpctl set-volume @DEFAULT_AUDIO_SINK@ 2%-") },
+	{ 0, XKB_KEY_XF86AudioMute, spawn, SHCMD("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle") },
+	{ 0, XKB_KEY_XF86AudioMicMute, spawn, SHCMD("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle") },
+	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_M, spawn, SHCMD("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle") },
+	{ MODKEY|WLR_MODIFIER_ALT, XKB_KEY_m, spawn, SHCMD("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle") },
+	{ 0, XKB_KEY_XF86MonBrightnessUp, spawn, SHCMD("brightnessctl s 5%+") },
+	{ 0, XKB_KEY_XF86MonBrightnessDown, spawn, SHCMD("brightnessctl s 5%-") },
+	{ 0, XKB_KEY_XF86AudioNext, spawn, SHCMD("playerctl next") },
+	{ 0, XKB_KEY_XF86AudioPrev, spawn, SHCMD("playerctl previous") },
+	{ 0, XKB_KEY_XF86AudioPlay, spawn, SHCMD("playerctl play-pause") },
+	{ 0, XKB_KEY_XF86AudioPause, spawn, SHCMD("playerctl play-pause") },
+	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_N, spawn, SHCMD("playerctl next") },
+	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_B, spawn, SHCMD("playerctl previous") },
+	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_P, spawn, SHCMD("playerctl play-pause") },
+	{ MODKEY, XKB_KEY_1, view, {.ui = 1 << 0} },
+	{ MODKEY|WLR_MODIFIER_ALT, XKB_KEY_1, tag, {.ui = 1 << 0} },
+	{ MODKEY|WLR_MODIFIER_CTRL, XKB_KEY_1, toggleview, {.ui = 1 << 0} },
+	{ MODKEY|WLR_MODIFIER_CTRL|WLR_MODIFIER_SHIFT, XKB_KEY_exclam, toggletag, {.ui = 1 << 0} },
+	{ MODKEY, XKB_KEY_2, view, {.ui = 1 << 1} },
+	{ MODKEY|WLR_MODIFIER_ALT, XKB_KEY_2, tag, {.ui = 1 << 1} },
+	{ MODKEY|WLR_MODIFIER_CTRL, XKB_KEY_2, toggleview, {.ui = 1 << 1} },
+	{ MODKEY|WLR_MODIFIER_CTRL|WLR_MODIFIER_SHIFT, XKB_KEY_at, toggletag, {.ui = 1 << 1} },
+	{ MODKEY, XKB_KEY_3, view, {.ui = 1 << 2} },
+	{ MODKEY|WLR_MODIFIER_ALT, XKB_KEY_3, tag, {.ui = 1 << 2} },
+	{ MODKEY|WLR_MODIFIER_CTRL, XKB_KEY_3, toggleview, {.ui = 1 << 2} },
+	{ MODKEY|WLR_MODIFIER_CTRL|WLR_MODIFIER_SHIFT, XKB_KEY_numbersign, toggletag, {.ui = 1 << 2} },
+	{ MODKEY, XKB_KEY_4, view, {.ui = 1 << 3} },
+	{ MODKEY|WLR_MODIFIER_ALT, XKB_KEY_4, tag, {.ui = 1 << 3} },
+	{ MODKEY|WLR_MODIFIER_CTRL, XKB_KEY_4, toggleview, {.ui = 1 << 3} },
+	{ MODKEY|WLR_MODIFIER_CTRL|WLR_MODIFIER_SHIFT, XKB_KEY_dollar, toggletag, {.ui = 1 << 3} },
+	{ MODKEY, XKB_KEY_5, view, {.ui = 1 << 4} },
+	{ MODKEY|WLR_MODIFIER_ALT, XKB_KEY_5, tag, {.ui = 1 << 4} },
+	{ MODKEY|WLR_MODIFIER_CTRL, XKB_KEY_5, toggleview, {.ui = 1 << 4} },
+	{ MODKEY|WLR_MODIFIER_CTRL|WLR_MODIFIER_SHIFT, XKB_KEY_percent, toggletag, {.ui = 1 << 4} },
+	{ MODKEY, XKB_KEY_6, view, {.ui = 1 << 5} },
+	{ MODKEY|WLR_MODIFIER_ALT, XKB_KEY_6, tag, {.ui = 1 << 5} },
+	{ MODKEY|WLR_MODIFIER_CTRL, XKB_KEY_6, toggleview, {.ui = 1 << 5} },
+	{ MODKEY|WLR_MODIFIER_CTRL|WLR_MODIFIER_SHIFT, XKB_KEY_asciicircum, toggletag, {.ui = 1 << 5} },
+	{ MODKEY, XKB_KEY_7, view, {.ui = 1 << 6} },
+	{ MODKEY|WLR_MODIFIER_ALT, XKB_KEY_7, tag, {.ui = 1 << 6} },
+	{ MODKEY|WLR_MODIFIER_CTRL, XKB_KEY_7, toggleview, {.ui = 1 << 6} },
+	{ MODKEY|WLR_MODIFIER_CTRL|WLR_MODIFIER_SHIFT, XKB_KEY_ampersand, toggletag, {.ui = 1 << 6} },
+	{ MODKEY, XKB_KEY_8, view, {.ui = 1 << 7} },
+	{ MODKEY|WLR_MODIFIER_ALT, XKB_KEY_8, tag, {.ui = 1 << 7} },
+	{ MODKEY|WLR_MODIFIER_CTRL, XKB_KEY_8, toggleview, {.ui = 1 << 7} },
+	{ MODKEY|WLR_MODIFIER_CTRL|WLR_MODIFIER_SHIFT, XKB_KEY_asterisk, toggletag, {.ui = 1 << 7} },
+	{ MODKEY, XKB_KEY_9, view, {.ui = 1 << 8} },
+	{ MODKEY|WLR_MODIFIER_ALT, XKB_KEY_9, tag, {.ui = 1 << 8} },
+	{ MODKEY|WLR_MODIFIER_CTRL, XKB_KEY_9, toggleview, {.ui = 1 << 8} },
+	{ MODKEY|WLR_MODIFIER_CTRL|WLR_MODIFIER_SHIFT, XKB_KEY_parenleft, toggletag, {.ui = 1 << 8} },
+	{ MODKEY, XKB_KEY_0, view, {.ui = ~0} },
+	{ MODKEY|WLR_MODIFIER_ALT, XKB_KEY_0, tag, {.ui = ~0} },
+	{ WLR_MODIFIER_CTRL|WLR_MODIFIER_ALT, XKB_KEY_F1, chvt, {.ui = 1} },
+	{ WLR_MODIFIER_CTRL|WLR_MODIFIER_ALT, XKB_KEY_F2, chvt, {.ui = 2} },
+	{ WLR_MODIFIER_CTRL|WLR_MODIFIER_ALT, XKB_KEY_F3, chvt, {.ui = 3} },
+	{ WLR_MODIFIER_CTRL|WLR_MODIFIER_ALT, XKB_KEY_F4, chvt, {.ui = 4} },
+	{ WLR_MODIFIER_CTRL|WLR_MODIFIER_ALT, XKB_KEY_F5, chvt, {.ui = 5} },
+	{ WLR_MODIFIER_CTRL|WLR_MODIFIER_ALT, XKB_KEY_F6, chvt, {.ui = 6} },
+	{ WLR_MODIFIER_CTRL|WLR_MODIFIER_ALT, XKB_KEY_F7, chvt, {.ui = 7} },
+	{ WLR_MODIFIER_CTRL|WLR_MODIFIER_ALT, XKB_KEY_F8, chvt, {.ui = 8} },
+	{ WLR_MODIFIER_CTRL|WLR_MODIFIER_ALT, XKB_KEY_F9, chvt, {.ui = 9} },
+	{ WLR_MODIFIER_CTRL|WLR_MODIFIER_ALT, XKB_KEY_F10, chvt, {.ui = 10} },
+	{ WLR_MODIFIER_CTRL|WLR_MODIFIER_ALT, XKB_KEY_F11, chvt, {.ui = 11} },
+	{ WLR_MODIFIER_CTRL|WLR_MODIFIER_ALT, XKB_KEY_F12, chvt, {.ui = 12} },
+/* lattice-settings:end keys */
 };
 
 static const Button buttons[] = {
-	{ MODKEY, BTN_LEFT,   moveresize,     {.ui = CurMove} },
+/* lattice-settings:begin buttons */
+	{ MODKEY, BTN_LEFT, moveresize, {.ui = CurMove} },
 	{ MODKEY, BTN_MIDDLE, togglefloating, {0} },
-	{ MODKEY, BTN_RIGHT,  moveresize,     {.ui = CurResize} },
+	{ MODKEY, BTN_RIGHT, moveresize, {.ui = CurResize} },
+/* lattice-settings:end buttons */
 };
+
+/* Super+D: switch between the tile and monocle layouts */
+static void
+togglemonocle(const Arg *arg)
+{
+	if (selmon && selmon->lt[selmon->sellt]->arrange == monocle)
+		setlayout(&(Arg){.v = &layouts[0]});
+	else
+		setlayout(&(Arg){.v = &layouts[2]});
+}
 
 static const Axis axes[] = {
 	{ MODKEY, AxisUp,   spawn, SHCMD("volume-up_EXAMPLE") },
