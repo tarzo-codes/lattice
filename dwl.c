@@ -87,7 +87,7 @@
 #define LISTEN_STATIC(E, H)     do { struct wl_listener *_l = ecalloc(1, sizeof(*_l)); _l->notify = (H); wl_signal_add((E), _l); } while (0)
 
 /* enums */
-enum { CurNormal, CurPressed, CurMove, CurResize }; /* cursor */
+enum { CurNormal, CurPressed, CurMove, CurResize, CurTileMove, CurTileResize }; /* cursor */
 enum { XDGShell, LayerShell, X11 }; /* client types */
 enum { LyrBg, LyrBottom, LyrTile, LyrFloat, LyrTop, LyrFS, LyrUnmanaged, LyrOverlay,
 	LyrIMPopup, LyrBlock, NUM_LAYERS }; /* scene layers */
@@ -288,6 +288,7 @@ static void swipebegin(struct wl_listener *listener, void *data);
 static void swipeend(struct wl_listener *listener, void *data);
 static void swipeupdate(struct wl_listener *listener, void *data);
 static void tagrel(const Arg *arg);
+static void droptiled(Client *c);
 static void viewrel(const Arg *arg);
 static void capturerequest(struct wl_listener *listener, void *data);
 static void chvt(const Arg *arg);
@@ -750,6 +751,16 @@ buttonpress(struct wl_listener *listener, void *data)
 		}
 		break;
 	case WL_POINTER_BUTTON_STATE_RELEASED:
+		/* lattice: dragging a tiled window never floats it */
+		if (!locked && (cursor_mode == CurTileMove || cursor_mode == CurTileResize)) {
+			if (cursor_mode == CurTileMove)
+				droptiled(grabc);
+			cursor_mode = CurNormal;
+			wlr_seat_pointer_clear_focus(seat);
+			motionnotify(0, NULL, 0, 0, 0, 0);
+			grabc = NULL;
+			return;
+		}
 		/* If you released any buttons, we exit interactive move/resize mode. */
 		if (!locked && cursor_mode != CurNormal && cursor_mode != CurPressed) {
 			cursor_mode = CurNormal;
@@ -2222,7 +2233,8 @@ motionnotify(uint32_t time, struct wlr_input_device *device, double dx, double d
 		wl_list_for_each(constraint, &pointer_constraints->constraints, link)
 			cursorconstrain(constraint);
 
-		if (active_constraint && cursor_mode != CurResize && cursor_mode != CurMove) {
+		if (active_constraint && cursor_mode != CurResize && cursor_mode != CurMove
+				&& cursor_mode != CurTileResize && cursor_mode != CurTileMove) {
 			toplevel_from_wlr_surface(active_constraint->surface, &c, NULL);
 			if (c && active_constraint->surface == seat->pointer_state.focused_surface) {
 				sx = cursor->x - c->geom.x - c->bw;
@@ -2269,6 +2281,18 @@ motionnotify(uint32_t time, struct wlr_input_device *device, double dx, double d
 		resize(grabc, (struct wlr_box){.x = grabc->geom.x, .y = grabc->geom.y,
 			.width = (int)round(cursor->x) - grabc->geom.x, .height = (int)round(cursor->y) - grabc->geom.y}, 1);
 		return;
+	} else if (cursor_mode == CurTileResize) {
+		/* lattice: the cursor's x sets the main area's share of the monitor */
+		Monitor *m = grabc->mon;
+		float f = (float)((cursor->x - m->w.x) / (m->w.width ? m->w.width : 1));
+		f = f < 0.1f ? 0.1f : f > 0.9f ? 0.9f : f;
+		if (f != m->mfact) {
+			m->mfact = f;
+			arrange(m);
+		}
+		return;
+	} else if (cursor_mode == CurTileMove) {
+		return; /* the window is placed when the button is released */
 	}
 
 	/* If there's no client surface under the cursor, set the cursor image to a
@@ -2295,6 +2319,37 @@ motionrelative(struct wl_listener *listener, void *data)
 			event->unaccel_dx, event->unaccel_dy);
 }
 
+/* lattice: put a dragged tiled window where it was dropped. On another
+ * tiled window: swap the two. On another monitor: move it there. */
+void
+droptiled(Client *c)
+{
+	Client *target = NULL;
+	Monitor *m = xytomon(cursor->x, cursor->y);
+	struct wl_list *prev;
+
+	if (!c || !m)
+		return;
+	xytonode(cursor->x, cursor->y, NULL, &target, NULL, NULL, NULL);
+	if (target && target != c && !target->isfloating && !client_is_unmanaged(target)
+			&& target->mon == c->mon) {
+		/* swap c and target in the clients list (the tiling order) */
+		prev = c->link.prev;
+		wl_list_remove(&c->link);
+		if (prev == &target->link) {
+			wl_list_insert(target->link.prev, &c->link);
+		} else {
+			wl_list_insert(&target->link, &c->link);
+			wl_list_remove(&target->link);
+			wl_list_insert(prev, &target->link);
+		}
+		arrange(c->mon);
+	} else if (m != c->mon) {
+		selmon = m;
+		setmon(c, m, 0);
+	}
+}
+
 void
 moveresize(const Arg *arg)
 {
@@ -2303,6 +2358,15 @@ moveresize(const Arg *arg)
 	xytonode(cursor->x, cursor->y, NULL, &grabc, NULL, NULL, NULL);
 	if (!grabc || client_is_unmanaged(grabc) || grabc->isfullscreen)
 		return;
+
+	/* lattice: a tiled window in a tiling layout stays tiled. Resize drags
+	 * the main/stack split; move swaps it with the window it is dropped on. */
+	if (!grabc->isfloating && grabc->mon && grabc->mon->lt[grabc->mon->sellt]->arrange == tile) {
+		cursor_mode = arg->ui == CurResize ? CurTileResize : CurTileMove;
+		wlr_cursor_set_xcursor(cursor, cursor_mgr,
+				cursor_mode == CurTileResize ? "col-resize" : "grabbing");
+		return;
+	}
 
 	/* Float the window and tell motionnotify to grab it */
 	setfloating(grabc, 1);
