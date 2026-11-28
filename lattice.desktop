@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Lattice
+Comment=dwm-like Wayland compositor (dwl fork)
+Exec=lattice
+Type=Application
+DesktopNames=lattice;wlroots
